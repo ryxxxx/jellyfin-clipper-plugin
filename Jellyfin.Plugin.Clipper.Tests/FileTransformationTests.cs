@@ -1,6 +1,11 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Jellyfin.Plugin.Clipper.Services;
+using MediaBrowser.Controller.Configuration;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging.Abstractions;
+using Moq;
 using Xunit;
 
 namespace Jellyfin.Plugin.Clipper.Tests;
@@ -96,5 +101,87 @@ public class FileTransformationTests
 
         var asString = FileTransformationRegistrationService.BuildPayloadArgument(typeof(string), json);
         Assert.Equal(json, asString);
+    }
+
+    [Fact]
+    public async Task FallbackMiddleware_InjectsIntoIndexHtmlWhenNotAlreadyInjected()
+    {
+        var serverConfig = new Mock<IServerConfigurationManager>();
+        var middleware = new ClipperIndexHtmlMiddleware(
+            async ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status200OK;
+                ctx.Response.ContentType = "text/html; charset=utf-8";
+                await ctx.Response.WriteAsync("<!DOCTYPE html><html><body><div id=\"root\"></div></body></html>");
+            },
+            serverConfig.Object,
+            NullLogger<ClipperIndexHtmlMiddleware>.Instance);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/web/index.html";
+        context.Request.Headers["Accept-Encoding"] = "gzip, br";
+        var responseStream = new MemoryStream();
+        context.Response.Body = responseStream;
+
+        await middleware.InvokeAsync(context);
+
+        responseStream.Position = 0;
+        var html = await new StreamReader(responseStream, Encoding.UTF8).ReadToEndAsync();
+        Assert.Contains("/Clipper/assets/clipper.js?v=", html);
+        Assert.Equal(responseStream.Length, context.Response.ContentLength);
+    }
+
+    [Fact]
+    public async Task FallbackMiddleware_DoesNotDoubleInjectWhenFileTransformationAlreadyInjected()
+    {
+        var original = "<html><body><script defer src=\"/Clipper/assets/clipper.js?v=ft\"></script></body></html>";
+        var middleware = new ClipperIndexHtmlMiddleware(
+            async ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status200OK;
+                ctx.Response.ContentType = "text/html";
+                await ctx.Response.WriteAsync(original);
+            },
+            Mock.Of<IServerConfigurationManager>(),
+            NullLogger<ClipperIndexHtmlMiddleware>.Instance);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/web/index.html";
+        var responseStream = new MemoryStream();
+        context.Response.Body = responseStream;
+
+        await middleware.InvokeAsync(context);
+
+        responseStream.Position = 0;
+        var html = await new StreamReader(responseStream, Encoding.UTF8).ReadToEndAsync();
+        Assert.Equal(original, html);
+    }
+
+    [Fact]
+    public async Task FallbackMiddleware_BypassesVideoHlsAndApiRequestsCompletely()
+    {
+        Stream? seenBodyDuringNext = null;
+        var middleware = new ClipperIndexHtmlMiddleware(
+            ctx =>
+            {
+                seenBodyDuringNext = ctx.Response.Body;
+                ctx.Response.StatusCode = StatusCodes.Status200OK;
+                return Task.CompletedTask;
+            },
+            Mock.Of<IServerConfigurationManager>(),
+            NullLogger<ClipperIndexHtmlMiddleware>.Instance);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/Videos/1234/hls1/main/0.mp4";
+        var originalBody = new MemoryStream();
+        context.Response.Body = originalBody;
+
+        await middleware.InvokeAsync(context);
+
+        // Must pass original stream straight through without any MemoryStream buffering.
+        Assert.Same(originalBody, seenBodyDuringNext);
     }
 }

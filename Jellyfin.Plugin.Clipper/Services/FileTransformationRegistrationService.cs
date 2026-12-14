@@ -33,7 +33,13 @@ public class FileTransformationCallback
     private static volatile string _baseUrlPrefix = string.Empty;
     private static volatile ILogger? _logger;
     private static int _loggedFirstTransform;
-    private static readonly string AssetVersion = ResolveAssetVersion();
+    internal static readonly string AssetVersion = ResolveAssetVersion();
+
+    internal static bool ContainsScriptMarker(string html)
+    {
+        return !string.IsNullOrEmpty(html) &&
+               html.Contains(ScriptMarker, StringComparison.OrdinalIgnoreCase);
+    }
 
     internal static void Configure(string? rawBaseUrl, ILogger? logger)
     {
@@ -311,15 +317,19 @@ public sealed class FileTransformationRegistrationService : IHostedService
     };
 
     private readonly IServerConfigurationManager _serverConfig;
+    private readonly IHostApplicationLifetime _applicationLifetime;
     private readonly ILogger<FileTransformationRegistrationService> _logger;
+    private CancellationTokenRegistration _startedRegistration;
     private CancellationTokenSource? _retryCts;
     private volatile bool _registered;
 
     public FileTransformationRegistrationService(
         IServerConfigurationManager serverConfig,
+        IHostApplicationLifetime applicationLifetime,
         ILogger<FileTransformationRegistrationService> logger)
     {
         _serverConfig = serverConfig ?? throw new ArgumentNullException(nameof(serverConfig));
+        _applicationLifetime = applicationLifetime ?? throw new ArgumentNullException(nameof(applicationLifetime));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
@@ -336,15 +346,20 @@ public sealed class FileTransformationRegistrationService : IHostedService
             FileTransformationCallback.Configure(string.Empty, _logger);
         }
 
-        if (TryRegisterTransformation())
+        // Register AFTER ApplicationStarted so FileTransformationStartupFilter has already initialized its middleware
+        // (matching PluginPages and HomeScreenSections startup registration order).
+        _startedRegistration = _applicationLifetime.ApplicationStarted.Register(() =>
         {
-            _registered = true;
-            return Task.CompletedTask;
-        }
+            if (TryRegisterTransformation())
+            {
+                _registered = true;
+                return;
+            }
 
-        // Retry briefly in background in case FileTransformation initializes slightly later in startup.
-        _retryCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        _ = Task.Run(() => RetryRegistrationAsync(_retryCts.Token), CancellationToken.None);
+            _retryCts = new CancellationTokenSource();
+            _ = Task.Run(() => RetryRegistrationAsync(_retryCts.Token), CancellationToken.None);
+        });
+
         return Task.CompletedTask;
     }
 
@@ -352,6 +367,7 @@ public sealed class FileTransformationRegistrationService : IHostedService
     {
         try
         {
+            _startedRegistration.Dispose();
             _retryCts?.Cancel();
             _retryCts?.Dispose();
         }
@@ -425,7 +441,7 @@ public sealed class FileTransformationRegistrationService : IHostedService
             var payloadJson = JsonSerializer.Serialize(new
             {
                 id = TransformationId,
-                fileNamePattern = "index\\.html$",
+                fileNamePattern = "index.html",
                 callbackAssembly = typeof(FileTransformationCallback).Assembly.FullName,
                 callbackClass = typeof(FileTransformationCallback).FullName,
                 callbackMethod = nameof(FileTransformationCallback.TransformIndexHtml)
