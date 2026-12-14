@@ -25,7 +25,7 @@ AI slop for creating clips in jellyfin.
 1. Ensure **File Transformation** (`IAmParadox27`) is installed and enabled on your Jellyfin server.
 2. In Jellyfin Dashboard → **Plugins** → **Repositories** → **Add**:
    - **Repository Name:** `Clipper`
-   - **Repository URL:** `https://raw.githubusercontent.com/<your-owner>/<your-repo>/main/manifest.json`
+   - **Repository URL:** `https://raw.githubusercontent.com/ryxxxx/jellyfin-clipper-plugin/main/manifest.json`
 3. Open **Catalog**, install **Clipper**, and restart Jellyfin.
 
 ---
