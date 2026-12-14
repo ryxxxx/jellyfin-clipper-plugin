@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Clipper</title>
+</head>
+<body>
+    <div id="ClipperConfigPage"
+         data-role="page"
+         class="page type-interior pluginConfigurationPage"
+         data-require="emby-input,emby-button,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="ClipperConfigForm">
+                    <div class="sectionTitleContainer flex align-items-center">
+                        <h2 class="sectionTitle">Clipper</h2>
+                    </div>
+
+                    <div class="fieldDescription" style="margin-bottom: 1.5em;">
+                        Native YouTube-style MP4 &amp; GIF video clipper directly inside Jellyfin's web video player.
+                        All clip endpoints enforce Jellyfin-native authentication, library visibility, and per-user ownership
+                        with automatic <code>File Transformation</code> script injection and zero public unauthenticated URLs.
+                    </div>
+
+                    <h3 class="checkboxListLabel">Clip Duration Limits</h3>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MaxMp4DurationSeconds">Max MP4 clip duration (seconds)</label>
+                        <input id="MaxMp4DurationSeconds" name="MaxMp4DurationSeconds" type="number" min="5" max="300" step="1" is="emby-input" />
+                        <div class="fieldDescription">Server-enforced maximum duration for MP4 clips (5–300s, default: 60).</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MaxGifDurationSeconds">Max GIF duration (seconds)</label>
+                        <input id="MaxGifDurationSeconds" name="MaxGifDurationSeconds" type="number" min="2" max="60" step="1" is="emby-input" />
+                        <div class="fieldDescription">Server-enforced maximum duration for animated GIFs (2–60s, default: 15).</div>
+                    </div>
+
+                    <h3 class="checkboxListLabel">Concurrency &amp; FFmpeg Guardrails</h3>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MaxConcurrentRenders">Max global concurrent renders</label>
+                        <input id="MaxConcurrentRenders" name="MaxConcurrentRenders" type="number" min="1" max="8" step="1" is="emby-input" />
+                        <div class="fieldDescription">Global FFmpeg concurrency cap across all users (1–8, default: 2). Each user is always limited to 1 active render at a time. Restart Jellyfin after changing this value.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="FfmpegTimeoutSeconds">FFmpeg timeout (seconds)</label>
+                        <input id="FfmpegTimeoutSeconds" name="FfmpegTimeoutSeconds" type="number" min="30" max="600" step="5" is="emby-input" />
+                        <div class="fieldDescription">Maximum wall-clock runtime per clip render job before termination (30–600s, default: 120).</div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="EnableAutoCrop" name="EnableAutoCrop" type="checkbox" is="emby-checkbox" />
+                            <span>Enable "Crop black bars" auto-crop option</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">Allows users to run a guarded cropdetect probe to strip letterbox/pillarbox black bars.</div>
+                    </div>
+
+                    <h3 class="checkboxListLabel">Temporary Clip Cache</h3>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="CacheTtlMinutes">Cache retention TTL (minutes)</label>
+                        <input id="CacheTtlMinutes" name="CacheTtlMinutes" type="number" min="5" max="1440" step="5" is="emby-input" />
+                        <div class="fieldDescription">Automatically delete rendered clips from Jellyfin's cache directory after this duration (5–1440 min, default: 30).</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MaxCacheSizeMb">Max temporary cache size (MB)</label>
+                        <input id="MaxCacheSizeMb" name="MaxCacheSizeMb" type="number" min="64" max="16384" step="64" is="emby-input" />
+                        <div class="fieldDescription">Oldest cached clips are evicted automatically when total size exceeds this cap (64–16384 MB, default: 1024).</div>
+                    </div>
+
+                    <div style="margin-top: 1.5em;">
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                const ClipperConfig = {
+                    pluginUniqueId: '7e4c9a12-5b8d-4f63-9c2a-8f31d4e6b709'
+                };
+
+                const page = document.querySelector('#ClipperConfigPage');
+
+                function clampInt(val, min, max, fallback) {
+                    const parsed = parseInt(val, 10);
+                    if (Number.isNaN(parsed)) {
+                        return fallback;
+                    }
+                    return Math.min(max, Math.max(min, parsed));
+                }
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(ClipperConfig.pluginUniqueId).then(function (config) {
+                        page.querySelector('#MaxMp4DurationSeconds').value = config.MaxMp4DurationSeconds ?? 60;
+                        page.querySelector('#MaxGifDurationSeconds').value = config.MaxGifDurationSeconds ?? 15;
+                        page.querySelector('#MaxConcurrentRenders').value = config.MaxConcurrentRenders ?? 2;
+                        page.querySelector('#FfmpegTimeoutSeconds').value = config.FfmpegTimeoutSeconds ?? 120;
+                        page.querySelector('#CacheTtlMinutes').value = config.CacheTtlMinutes ?? 30;
+                        page.querySelector('#MaxCacheSizeMb').value = config.MaxCacheSizeMb ?? 1024;
+                        page.querySelector('#EnableAutoCrop').checked = config.EnableAutoCrop !== false;
+                        Dashboard.hideLoadingMsg();
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+                page.querySelector('#ClipperConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+
+                    ApiClient.getPluginConfiguration(ClipperConfig.pluginUniqueId).then(function (config) {
+                        config.MaxMp4DurationSeconds = clampInt(page.querySelector('#MaxMp4DurationSeconds').value, 5, 300, 60);
+                        config.MaxGifDurationSeconds = clampInt(page.querySelector('#MaxGifDurationSeconds').value, 2, 60, 15);
+                        config.MaxConcurrentRenders = clampInt(page.querySelector('#MaxConcurrentRenders').value, 1, 8, 2);
+                        config.FfmpegTimeoutSeconds = clampInt(page.querySelector('#FfmpegTimeoutSeconds').value, 30, 600, 120);
+                        config.CacheTtlMinutes = clampInt(page.querySelector('#CacheTtlMinutes').value, 5, 1440, 30);
+                        config.MaxCacheSizeMb = clampInt(page.querySelector('#MaxCacheSizeMb').value, 64, 16384, 1024);
+                        config.EnableAutoCrop = page.querySelector('#EnableAutoCrop').checked;
+
+                        return ApiClient.updatePluginConfiguration(ClipperConfig.pluginUniqueId, config);
+                    }).then(function (result) {
+                        Dashboard.processPluginConfigurationUpdateResult(result);
+                    }).catch(function () {
+                        Dashboard.hideLoadingMsg();
+                    });
+
+                    return false;
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>
