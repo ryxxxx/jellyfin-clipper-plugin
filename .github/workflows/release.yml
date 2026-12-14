@@ -39,24 +39,32 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             RAW="${{ inputs.version }}"
+            CLEAN="${RAW#v}"
+            DOTS="$(awk -F. '{print NF-1}' <<< "$CLEAN")"
+            if [ "$DOTS" -eq 2 ]; then
+              CLEAN="${CLEAN}.0"
+            fi
+            TAG="v${CLEAN}"
           else
-            RAW="${GITHUB_REF_NAME}"
-          fi
-          CLEAN="${RAW#v}"
-          DOTS="$(awk -F. '{print NF-1}' <<< "$CLEAN")"
-          if [ "$DOTS" -eq 2 ]; then
-            CLEAN="${CLEAN}.0"
+            TAG="${GITHUB_REF_NAME}"
+            CLEAN="${TAG#v}"
+            DOTS="$(awk -F. '{print NF-1}' <<< "$CLEAN")"
+            if [ "$DOTS" -eq 2 ]; then
+              CLEAN="${CLEAN}.0"
+            fi
           fi
           echo "version=${CLEAN}" >> "$GITHUB_OUTPUT"
-          echo "tag=v${CLEAN}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Build, test, and package plugin
         run: |
           chmod +x ./build.sh
           ./build.sh --version "${{ steps.ver.outputs.version }}"
 
-      - name: Generate Jellyfin repository manifest.json
+      - name: Switch to main and update manifest.json
         run: |
+          git fetch origin main
+          git checkout -B main origin/main
           ZIP_FILE="dist/jellyfin-plugin-clipper_${{ steps.ver.outputs.version }}.zip"
           SOURCE_URL="https://github.com/${{ github.repository }}/releases/download/${{ steps.ver.outputs.tag }}/jellyfin-plugin-clipper_${{ steps.ver.outputs.version }}.zip"
           python3 scripts/generate-manifest.py \
@@ -83,10 +91,8 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git fetch origin main || true
-          git checkout main || git checkout -b main
           git add manifest.json
           if ! git diff --cached --quiet; then
-            git commit -m "chore: update manifest.json for v${{ steps.ver.outputs.version }}"
+            git commit -m "chore: update manifest.json for ${{ steps.ver.outputs.tag }}"
             git push origin main
           fi

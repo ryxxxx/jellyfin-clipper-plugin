@@ -23,12 +23,18 @@
     align-items: center;
     justify-content: center;
     position: relative;
+    color: inherit;
+    min-width: 2.2em;
+    min-height: 2.2em;
     transition: color 0.15s ease, transform 0.15s ease;
 }
 
 .cs-osd-btn svg {
     width: 1.35em;
     height: 1.35em;
+    min-width: 20px;
+    min-height: 20px;
+    display: block;
     fill: none;
     stroke: currentColor;
     stroke-width: 2;

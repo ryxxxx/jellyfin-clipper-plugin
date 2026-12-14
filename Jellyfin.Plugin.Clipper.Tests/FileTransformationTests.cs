@@ -7,15 +7,20 @@ namespace Jellyfin.Plugin.Clipper.Tests;
 
 public class FileTransformationTests
 {
+    private sealed class ForeignPatchRequestPayload
+    {
+        public string? Contents { get; set; }
+    }
+
     [Fact]
     public void InjectScriptTag_InjectsDeferredClipperScriptBeforeBodyClose()
     {
         const string html = "<!DOCTYPE html><html><head></head><body><div id=\"app\"></div></body></html>";
 
-        var transformed = FileTransformationCallback.InjectScriptTag(html, string.Empty, "1.0.0.0-abc123");
+        var transformed = FileTransformationCallback.InjectScriptTag(html, string.Empty, "1.0.1.0-abc123");
 
         Assert.Contains(
-            "<script defer src=\"/Clipper/assets/clipper.js?v=1.0.0.0-abc123\"></script>",
+            "<script defer src=\"/Clipper/assets/clipper.js?v=1.0.1.0-abc123\"></script>",
             transformed);
         Assert.True(
             transformed.IndexOf("clipper.js", StringComparison.Ordinal) <
@@ -27,10 +32,10 @@ public class FileTransformationTests
     {
         const string html = "<html><body></body></html>";
 
-        var transformed = FileTransformationCallback.InjectScriptTag(html, "/jellyfin/", "1.0.0.0");
+        var transformed = FileTransformationCallback.InjectScriptTag(html, "/jellyfin/", "1.0.1.0");
 
         Assert.Contains(
-            "<script defer src=\"/jellyfin/Clipper/assets/clipper.js?v=1.0.0.0\"></script>",
+            "<script defer src=\"/jellyfin/Clipper/assets/clipper.js?v=1.0.1.0\"></script>",
             transformed);
     }
 
@@ -39,25 +44,49 @@ public class FileTransformationTests
     {
         const string html = "<html><body></body></html>";
 
-        var once = FileTransformationCallback.InjectScriptTag(html, string.Empty, "1.0.0.0");
-        var twice = FileTransformationCallback.InjectScriptTag(once, string.Empty, "1.0.0.0");
+        var once = FileTransformationCallback.InjectScriptTag(html, string.Empty, "1.0.1.0");
+        var twice = FileTransformationCallback.InjectScriptTag(once, string.Empty, "1.0.1.0");
 
         Assert.Equal(once, twice);
     }
 
     [Fact]
-    public void TransformIndexHtml_HandlesFileTransformationPayload()
+    public void TransformIndexHtml_HandlesTypedForeignJsonDictionaryAndStringPayloads()
     {
         FileTransformationCallback.SetBaseUrlPrefix(string.Empty);
-        var payload = new FileTransformationPayload { Contents = "<html><body>Hello</body></html>" };
 
-        var output = FileTransformationCallback.TransformIndexHtml(payload);
+        // 1. Activator.CreateInstance must succeed (non-static class)
+        Assert.NotNull(Activator.CreateInstance(typeof(FileTransformationCallback)));
 
-        Assert.Contains("/Clipper/assets/clipper.js?v=", output);
+        // 2. Typed FileTransformationPayload
+        var typed = new FileTransformationPayload { Contents = "<html><body>Hello</body></html>" };
+        Assert.Contains("/Clipper/assets/clipper.js?v=", FileTransformationCallback.TransformIndexHtml(typed));
+
+        // 3. Cross-ALC foreign PatchRequestPayload passed directly (also writes back Contents)
+        var foreign = new ForeignPatchRequestPayload { Contents = "<html><body>Foreign</body></html>" };
+        var foreignOut = FileTransformationCallback.TransformIndexHtml(foreign);
+        Assert.Contains("/Clipper/assets/clipper.js?v=", foreignOut);
+        Assert.Equal(foreignOut, foreign.Contents);
+
+        // 4. System.Text.Json JsonElement (produced when deserializing JSON into typeof(object))
+        var jsonElement = JsonSerializer.Deserialize<object>("{\"contents\":\"<html><body>Elem</body></html>\"}");
+        Assert.Contains("/Clipper/assets/clipper.js?v=", FileTransformationCallback.TransformIndexHtml(jsonElement));
+
+        // 5. System.Text.Json JsonObject
+        var jsonObj = JsonNode.Parse("{\"contents\":\"<html><body>Node</body></html>\"}");
+        Assert.Contains("/Clipper/assets/clipper.js?v=", FileTransformationCallback.TransformIndexHtml(jsonObj));
+
+        // 6. Dictionary payload
+        var dict = new Dictionary<string, object?> { ["contents"] = "<html><body>Dict</body></html>" };
+        Assert.Contains("/Clipper/assets/clipper.js?v=", FileTransformationCallback.TransformIndexHtml(dict));
+
+        // 7. Raw HTML string and JSON string
+        Assert.Contains("/Clipper/assets/clipper.js?v=", FileTransformationCallback.TransformIndexHtml("<html><body>Raw</body></html>"));
+        Assert.Contains("/Clipper/assets/clipper.js?v=", FileTransformationCallback.TransformIndexHtml("{\"contents\":\"<html><body>JsonStr</body></html>\"}"));
     }
 
     [Fact]
-    public void BuildPayloadArgument_HandlesJsonObjectAndString()
+    public void BuildPayloadArgument_HandlesJsonObjectStringAndCaseInsensitiveDto()
     {
         var json = JsonSerializer.Serialize(new { id = FileTransformationRegistrationService.TransformationId, fileNamePattern = "index\\.html$" });
 

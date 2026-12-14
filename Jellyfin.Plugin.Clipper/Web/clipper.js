@@ -7,7 +7,7 @@
     window.__JellyfinClipperInitialized = true;
 
     const SCISSORS_SVG =
-        '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">' +
         '<circle cx="6" cy="6" r="3"></circle>' +
         '<circle cx="6" cy="18" r="3"></circle>' +
         '<line x1="20" y1="4" x2="8.12" y2="15.88"></line>' +
@@ -16,7 +16,7 @@
         '</svg>';
 
     const CLOSE_SVG =
-        '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">' +
         '<line x1="18" y1="6" x2="6" y2="18"></line>' +
         '<line x1="6" y1="6" x2="18" y2="18"></line>' +
         '</svg>';
@@ -56,6 +56,9 @@
     }
 
     ensureStylesheet();
+    if (window.console && typeof window.console.info === 'function') {
+        window.console.info('[Jellyfin.Clipper] Loaded', scriptInfo.version || 'dev');
+    }
 
     // -------------------------------------------------------------------------
     // Jellyfin ApiClient helpers (100% Jellyfin-native authenticated requests)
@@ -1700,21 +1703,50 @@
     // -------------------------------------------------------------------------
     // Native OSD Button Injection & Global Shortcuts
     // -------------------------------------------------------------------------
-    function injectOsdButton() {
-        const buttonBar = document.querySelector('.videoOsdBottom .buttons');
-        if (!buttonBar) {
-            // Auto-close drawer if user navigated away from video player
-            if (state.isOpen && !getActiveVideo()) {
-                closeDrawer();
-            }
-            return;
-        }
+    function findOsdButtonBars() {
+        const bars = new Set();
 
-        if (buttonBar.querySelector('.cs-osd-btn')) {
-            return;
-        }
+        const directSelectors = [
+            '.videoOsdBottom .buttons',
+            '.videoOsdBottom-buttons',
+            '.videoOsd .buttons'
+        ];
 
-        const btn = document.createElement('button');
+        directSelectors.forEach(function (sel) {
+            document.querySelectorAll(sel).forEach(function (el) {
+                bars.add(el);
+            });
+        });
+
+        // Fallback: locate native video player control buttons and target their parent container
+        const anchorSelectors = [
+            '.videoOsdBottom .btnVideoOsdSettings',
+            '.videoOsdBottom .btnFullscreen',
+            '.videoOsdBottom .btnSubtitles',
+            '.videoOsdBottom .btnAudio',
+            '.videoOsdBottom .btnPip',
+            '.videoOsd .btnVideoOsdSettings',
+            '.videoOsd .btnFullscreen'
+        ];
+
+        anchorSelectors.forEach(function (sel) {
+            document.querySelectorAll(sel).forEach(function (anchorEl) {
+                if (anchorEl.parentElement) {
+                    bars.add(anchorEl.parentElement);
+                }
+            });
+        });
+
+        return Array.from(bars);
+    }
+
+    function createOsdButtonElement() {
+        let btn;
+        try {
+            btn = document.createElement('button', { is: 'paper-icon-button-light' });
+        } catch (_) {
+            btn = document.createElement('button');
+        }
         btn.type = 'button';
         btn.setAttribute('is', 'paper-icon-button-light');
         btn.className = 'autoSize paper-icon-button-light cs-osd-btn';
@@ -1731,17 +1763,38 @@
             toggleDrawer();
         });
 
-        // Insert right before Settings / Fullscreen buttons if present, otherwise append cleanly
-        const anchor =
-            buttonBar.querySelector('.btnVideoOsdSettings') ||
-            buttonBar.querySelector('.btnFullscreen') ||
-            null;
+        return btn;
+    }
 
-        if (anchor && anchor.parentNode === buttonBar) {
-            buttonBar.insertBefore(btn, anchor);
-        } else {
-            buttonBar.appendChild(btn);
+    function injectOsdButton() {
+        const buttonBars = findOsdButtonBars();
+        if (!buttonBars.length) {
+            // Auto-close drawer if user navigated away from video player
+            if (state.isOpen && !getActiveVideo()) {
+                closeDrawer();
+            }
+            return;
         }
+
+        buttonBars.forEach(function (buttonBar) {
+            if (buttonBar.querySelector('.cs-osd-btn')) {
+                return;
+            }
+
+            const btn = createOsdButtonElement();
+
+            // Insert right before Settings / Fullscreen buttons if present, otherwise append cleanly
+            const anchor =
+                buttonBar.querySelector('.btnVideoOsdSettings') ||
+                buttonBar.querySelector('.btnFullscreen') ||
+                null;
+
+            if (anchor && anchor.parentNode === buttonBar) {
+                buttonBar.insertBefore(btn, anchor);
+            } else {
+                buttonBar.appendChild(btn);
+            }
+        });
     }
 
     function isEditableElement(el) {
@@ -1764,7 +1817,7 @@
             if (isEditableElement(document.activeElement)) {
                 return;
             }
-            if (!getActiveVideo() && !document.querySelector('.videoOsdBottom .buttons')) {
+            if (!getActiveVideo() && !findOsdButtonBars().length) {
                 return;
             }
             e.preventDefault();
@@ -1793,6 +1846,17 @@
             injectOsdButton();
         }
     }
+
+    window.addEventListener('hashchange', scheduleInject);
+    document.addEventListener('viewshow', scheduleInject);
+    document.addEventListener('pageshow', scheduleInject);
+
+    // Lightweight safety check while a video element is present in case async OSD controls mount without childList mutations
+    setInterval(function () {
+        if (getActiveVideo() || document.querySelector('.videoOsdBottom')) {
+            injectOsdButton();
+        }
+    }, 1500);
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', startObserving);
