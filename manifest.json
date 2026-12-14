@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "7e4c9a12-5b8d-4f63-9c2a-8f31d4e6b709",
+    "name": "Clipper",
+    "description": "Native, fully authenticated Jellyfin plugin delivering a YouTube-style clipping drawer with automatic live looping, zoomed 60s dual-handle scrubbing, text and image subtitle burn-in, optional black-bar cropping, and 2-pass Lanczos GIF export.",
+    "overview": "YouTube-style MP4 and GIF video clipper directly inside Jellyfin's web video player.",
+    "owner": "ryxxxx",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Release 1.0.0.0",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/ryxxxx/jellyfin-clipper-plugin/releases/download/v1.0.0.0/jellyfin-plugin-clipper_1.0.0.0.zip",
+        "checksum": "c16f9f5bab27726ab5cbdb0771ea1938",
+        "timestamp": "2026-12-14T21:16:45Z"
+      }
+    ]
+  }
+]
