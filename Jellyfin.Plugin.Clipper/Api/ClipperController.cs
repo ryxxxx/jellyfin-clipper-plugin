@@ -65,6 +65,7 @@ public sealed class ClipperController : ControllerBase
     /// Serves the embedded frontend JavaScript bundle.
     /// </summary>
     [HttpGet("assets/clipper.js")]
+    [HttpHead("assets/clipper.js")]
     [AllowAnonymous]
     [Produces("application/javascript")]
     public IActionResult GetScript([FromQuery] string? v)
@@ -76,6 +77,7 @@ public sealed class ClipperController : ControllerBase
     /// Serves the embedded frontend stylesheet.
     /// </summary>
     [HttpGet("assets/clipper.css")]
+    [HttpHead("assets/clipper.css")]
     [AllowAnonymous]
     [Produces("text/css")]
     public IActionResult GetStyles([FromQuery] string? v)

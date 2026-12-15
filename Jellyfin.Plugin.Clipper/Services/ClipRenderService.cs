@@ -299,6 +299,8 @@ public sealed class ClipRenderService : IClipRenderService, IDisposable
             throw new InvalidOperationException("Failed to start FFmpeg process.");
         }
 
+        TryLowerProcessPriority(process);
+
         using var cancelReg = ct.Register(() =>
         {
             try
@@ -391,6 +393,21 @@ public sealed class ClipRenderService : IClipRenderService, IDisposable
         }
 
         return (process.ExitCode, stderrText);
+    }
+
+    private static void TryLowerProcessPriority(Process process)
+    {
+        try
+        {
+            if (!process.HasExited)
+            {
+                process.PriorityClass = ProcessPriorityClass.BelowNormal;
+            }
+        }
+        catch
+        {
+            // Best-effort: lowering priority may be unsupported or restricted in some containers/platforms.
+        }
     }
 
     internal static bool TryParseOutTimeSeconds(string progressLine, out double seconds)

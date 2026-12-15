@@ -74,6 +74,21 @@ public sealed class ClipFfmpegCommandBuilder
     }
 
     /// <summary>
+    /// Selects a bounded FFmpeg thread count so background clip renders do not starve active Jellyfin streams.
+    /// Uses half the available logical cores, clamped to [1, 4].
+    /// </summary>
+    public static int SelectFfmpegThreadCount(int? processorCount = null)
+    {
+        var cpus = processorCount ?? Environment.ProcessorCount;
+        if (cpus <= 1)
+        {
+            return 1;
+        }
+
+        return Math.Clamp(cpus / 2, 1, 4);
+    }
+
+    /// <summary>
     /// Builds FFmpeg arguments for a quick cropdetect probe across the selected clip window.
     /// </summary>
     public IReadOnlyList<string> BuildCropDetectArguments(
@@ -88,10 +103,13 @@ public sealed class ClipFfmpegCommandBuilder
         var probeStart = Math.Max(0.0, startSeconds + probeOffset);
         var probeDuration = Math.Clamp(durationSeconds - probeOffset, 0.5, 4.0);
 
+        var threadCount = SelectFfmpegThreadCount().ToString(CultureInfo.InvariantCulture);
+
         return
         [
             "-hide_banner",
             "-nostdin",
+            "-threads", threadCount,
             "-ss", FormatSeconds(probeStart),
             "-t", FormatSeconds(probeDuration),
             "-i", sourceVideoPath,
@@ -317,6 +335,8 @@ public sealed class ClipFfmpegCommandBuilder
                     $"atrim=start={FormatSeconds(timing.FineTrimStartSeconds)}:duration={FormatSeconds(timing.DurationSeconds)},asetpts=PTS-STARTPTS[a]"));
         }
 
+        var threadCount = SelectFfmpegThreadCount().ToString(CultureInfo.InvariantCulture);
+
         var args = new List<string>
         {
             "-y",
@@ -324,6 +344,8 @@ public sealed class ClipFfmpegCommandBuilder
             "-nostdin",
             "-loglevel", "error",
             "-progress", "pipe:1",
+            "-threads", threadCount,
+            "-filter_complex_threads", threadCount,
             "-ss", FormatSeconds(timing.CoarseSeekSeconds),
             "-t", FormatSeconds(timing.InputReadDurationSeconds),
             "-i", request.SourceVideoPath,
@@ -343,6 +365,7 @@ public sealed class ClipFfmpegCommandBuilder
 
         args.AddRange(
         [
+            "-threads", threadCount,
             "-c:v", "libx264",
             "-preset", "veryfast",
             "-crf", "21",
@@ -387,6 +410,8 @@ public sealed class ClipFfmpegCommandBuilder
         var filterComplex = FormattableString.Invariant(
             $"{videoChain},fps={fps},palettegen=stats_mode=diff[p]");
 
+        var threadCount = SelectFfmpegThreadCount().ToString(CultureInfo.InvariantCulture);
+
         return
         [
             "-y",
@@ -394,11 +419,14 @@ public sealed class ClipFfmpegCommandBuilder
             "-nostdin",
             "-loglevel", "error",
             "-progress", "pipe:1",
+            "-threads", threadCount,
+            "-filter_complex_threads", threadCount,
             "-ss", FormatSeconds(timing.CoarseSeekSeconds),
             "-t", FormatSeconds(timing.InputReadDurationSeconds),
             "-i", request.SourceVideoPath,
             "-filter_complex", filterComplex,
             "-map", "[p]",
+            "-threads", threadCount,
             "-an",
             "-sn",
             "-dn",
@@ -427,6 +455,8 @@ public sealed class ClipFfmpegCommandBuilder
         var filterComplex = FormattableString.Invariant(
             $"{videoChain},fps={fps}[v];[v][1:v]paletteuse=dither=bayer:bayer_scale=3[out]");
 
+        var threadCount = SelectFfmpegThreadCount().ToString(CultureInfo.InvariantCulture);
+
         return
         [
             "-y",
@@ -434,12 +464,15 @@ public sealed class ClipFfmpegCommandBuilder
             "-nostdin",
             "-loglevel", "error",
             "-progress", "pipe:1",
+            "-threads", threadCount,
+            "-filter_complex_threads", threadCount,
             "-ss", FormatSeconds(timing.CoarseSeekSeconds),
             "-t", FormatSeconds(timing.InputReadDurationSeconds),
             "-i", request.SourceVideoPath,
             "-i", palettePath,
             "-filter_complex", filterComplex,
             "-map", "[out]",
+            "-threads", threadCount,
             "-an",
             "-sn",
             "-dn",
@@ -450,13 +483,19 @@ public sealed class ClipFfmpegCommandBuilder
 
     /// <summary>
     /// Escapes a filesystem path for use inside single-quoted FFmpeg avfilter options (e.g. ass=filename='...').
+    /// Handles both Level 1 (filtergraph) and Level 2 (av_opt_set_from_string) unescaping for \, :, ', [, ], ,, ;.
     /// </summary>
     public static string EscapeFilterFilePath(string filePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         return filePath
             .Replace("\\", "/", StringComparison.Ordinal)
-            .Replace("'", "'\\''", StringComparison.Ordinal);
+            .Replace(":", "\\:", StringComparison.Ordinal)
+            .Replace("[", "\\[", StringComparison.Ordinal)
+            .Replace("]", "\\]", StringComparison.Ordinal)
+            .Replace(",", "\\,", StringComparison.Ordinal)
+            .Replace(";", "\\;", StringComparison.Ordinal)
+            .Replace("'", "'\\\\\\''", StringComparison.Ordinal);
     }
 
     /// <summary>
