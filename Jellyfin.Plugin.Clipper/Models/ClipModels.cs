@@ -43,11 +43,22 @@ public enum SubtitleKind
 /// </summary>
 public sealed class ClipServerLimitsDto
 {
+    [JsonPropertyName("maxMp4DurationSeconds")]
     public int MaxMp4DurationSeconds { get; set; }
+
+    [JsonPropertyName("maxGifDurationSeconds")]
     public int MaxGifDurationSeconds { get; set; }
+
+    [JsonPropertyName("minDurationSeconds")]
     public double MinDurationSeconds { get; set; } = 0.5;
+
+    [JsonPropertyName("enableAutoCrop")]
     public bool EnableAutoCrop { get; set; } = true;
+
+    [JsonPropertyName("allowedMp4Heights")]
     public int[] AllowedMp4Heights { get; set; } = [480, 720, 1080];
+
+    [JsonPropertyName("allowedGifHeights")]
     public int[] AllowedGifHeights { get; set; } = [480, 720];
 }
 
@@ -56,11 +67,22 @@ public sealed class ClipServerLimitsDto
 /// </summary>
 public sealed class ClipAudioStreamDto
 {
+    [JsonPropertyName("index")]
     public int Index { get; set; }
+
+    [JsonPropertyName("language")]
     public string? Language { get; set; }
+
+    [JsonPropertyName("displayTitle")]
     public string DisplayTitle { get; set; } = string.Empty;
+
+    [JsonPropertyName("codec")]
     public string? Codec { get; set; }
+
+    [JsonPropertyName("channels")]
     public int? Channels { get; set; }
+
+    [JsonPropertyName("isDefault")]
     public bool IsDefault { get; set; }
 }
 
@@ -69,15 +91,34 @@ public sealed class ClipAudioStreamDto
 /// </summary>
 public sealed class ClipSubtitleStreamDto
 {
+    [JsonPropertyName("index")]
     public int Index { get; set; }
+
+    [JsonPropertyName("language")]
     public string? Language { get; set; }
+
+    [JsonPropertyName("displayTitle")]
     public string DisplayTitle { get; set; } = string.Empty;
+
+    [JsonPropertyName("codec")]
     public string? Codec { get; set; }
+
+    [JsonPropertyName("isDefault")]
     public bool IsDefault { get; set; }
+
+    [JsonPropertyName("isForced")]
     public bool IsForced { get; set; }
+
+    [JsonPropertyName("isExternal")]
     public bool IsExternal { get; set; }
+
+    [JsonPropertyName("isTextSubtitle")]
     public bool IsTextSubtitle { get; set; }
+
+    [JsonPropertyName("isImageSubtitle")]
     public bool IsImageSubtitle { get; set; }
+
+    [JsonPropertyName("canBurnIn")]
     public bool CanBurnIn { get; set; }
 }
 
@@ -86,14 +127,31 @@ public sealed class ClipSubtitleStreamDto
 /// </summary>
 public sealed class ClipMediaSourceDto
 {
+    [JsonPropertyName("id")]
     public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
     public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("container")]
     public string? Container { get; set; }
+
+    [JsonPropertyName("durationSeconds")]
     public double DurationSeconds { get; set; }
+
+    [JsonPropertyName("width")]
     public int? Width { get; set; }
+
+    [JsonPropertyName("height")]
     public int? Height { get; set; }
+
+    [JsonPropertyName("isLocalFile")]
     public bool IsLocalFile { get; set; }
+
+    [JsonPropertyName("audioStreams")]
     public List<ClipAudioStreamDto> AudioStreams { get; set; } = [];
+
+    [JsonPropertyName("subtitleStreams")]
     public List<ClipSubtitleStreamDto> SubtitleStreams { get; set; } = [];
 }
 
@@ -102,15 +160,34 @@ public sealed class ClipMediaSourceDto
 /// </summary>
 public sealed class ClipItemInfoResponse
 {
+    [JsonPropertyName("itemId")]
     public Guid ItemId { get; set; }
+
+    [JsonPropertyName("title")]
     public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("seriesName")]
     public string? SeriesName { get; set; }
+
+    [JsonPropertyName("seasonNumber")]
     public int? SeasonNumber { get; set; }
+
+    [JsonPropertyName("episodeNumber")]
     public int? EpisodeNumber { get; set; }
+
+    [JsonPropertyName("productionYear")]
     public int? ProductionYear { get; set; }
+
+    [JsonPropertyName("durationSeconds")]
     public double DurationSeconds { get; set; }
+
+    [JsonPropertyName("defaultMediaSourceId")]
     public string? DefaultMediaSourceId { get; set; }
+
+    [JsonPropertyName("mediaSources")]
     public List<ClipMediaSourceDto> MediaSources { get; set; } = [];
+
+    [JsonPropertyName("limits")]
     public ClipServerLimitsDto Limits { get; set; } = new();
 }
 
@@ -119,14 +196,31 @@ public sealed class ClipItemInfoResponse
 /// </summary>
 public sealed class CreateClipRequest
 {
+    [JsonPropertyName("itemId")]
     public Guid ItemId { get; set; }
+
+    [JsonPropertyName("mediaSourceId")]
     public string? MediaSourceId { get; set; }
+
+    [JsonPropertyName("startSeconds")]
     public double StartSeconds { get; set; }
+
+    [JsonPropertyName("endSeconds")]
     public double EndSeconds { get; set; }
+
+    [JsonPropertyName("format")]
     public string Format { get; set; } = "mp4";
+
+    [JsonPropertyName("quality")]
     public int Quality { get; set; } = 720;
+
+    [JsonPropertyName("audioStreamIndex")]
     public int? AudioStreamIndex { get; set; }
+
+    [JsonPropertyName("subtitleStreamIndex")]
     public int? SubtitleStreamIndex { get; set; }
+
+    [JsonPropertyName("cropBlackBars")]
     public bool CropBlackBars { get; set; }
 }
 
@@ -135,16 +229,37 @@ public sealed class CreateClipRequest
 /// </summary>
 public sealed class ClipStatusResponse
 {
+    [JsonPropertyName("clipId")]
     public Guid ClipId { get; set; }
+
+    [JsonPropertyName("status")]
     public ClipJobStatus Status { get; set; }
+
+    [JsonPropertyName("stage")]
     public string Stage { get; set; } = string.Empty;
+
+    [JsonPropertyName("progress")]
     public int Progress { get; set; }
+
+    [JsonPropertyName("errorMessage")]
     public string? ErrorMessage { get; set; }
+
+    [JsonPropertyName("format")]
     public string Format { get; set; } = "mp4";
+
+    [JsonPropertyName("contentType")]
     public string ContentType { get; set; } = "video/mp4";
+
+    [JsonPropertyName("fileSizeBytes")]
     public long? FileSizeBytes { get; set; }
+
+    [JsonPropertyName("downloadFileName")]
     public string DownloadFileName { get; set; } = string.Empty;
+
+    [JsonPropertyName("createdAtUtc")]
     public DateTimeOffset CreatedAtUtc { get; set; }
+
+    [JsonPropertyName("expiresAtUtc")]
     public DateTimeOffset? ExpiresAtUtc { get; set; }
 }
 

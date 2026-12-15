@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Security.Claims;
+using System.Text.Json;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Plugin.Clipper.Api;
 using Jellyfin.Plugin.Clipper.Configuration;
@@ -381,6 +382,105 @@ public class ClipSecurityAndControllerTests : IDisposable
         var stylesHead = getStylesMethod.GetCustomAttribute<HttpHeadAttribute>();
         Assert.NotNull(stylesHead);
         Assert.Equal("assets/clipper.css", stylesHead!.Template);
+    }
+
+    [Fact]
+    public void ApiDtos_SerializeAndDeserializeAsCamelCaseUnderJellyfinPascalCaseJsonDefaults()
+    {
+        // Jellyfin's global System.Text.Json options use PropertyNamingPolicy = null (PascalCase).
+        var jellyfinJsonOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = null,
+            PropertyNameCaseInsensitive = false
+        };
+
+        var itemId = Guid.NewGuid();
+        var info = new ClipItemInfoResponse
+        {
+            ItemId = itemId,
+            Title = "Example Movie",
+            DurationSeconds = 120.5,
+            DefaultMediaSourceId = "ms-1",
+            MediaSources =
+            [
+                new ClipMediaSourceDto
+                {
+                    Id = "ms-1",
+                    Name = "1080p",
+                    DurationSeconds = 120.5,
+                    IsLocalFile = true,
+                    AudioStreams = [new ClipAudioStreamDto { Index = 1, DisplayTitle = "English AAC", IsDefault = true }],
+                    SubtitleStreams = [new ClipSubtitleStreamDto { Index = 2, DisplayTitle = "English SRT", IsTextSubtitle = true, CanBurnIn = true }]
+                }
+            ],
+            Limits = new ClipServerLimitsDto
+            {
+                MaxMp4DurationSeconds = 60,
+                MaxGifDurationSeconds = 15,
+                MinDurationSeconds = 0.5,
+                EnableAutoCrop = true
+            }
+        };
+
+        using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(info, jellyfinJsonOptions)))
+        {
+            var root = doc.RootElement;
+            Assert.Equal(itemId, root.GetProperty("itemId").GetGuid());
+            Assert.Equal("ms-1", root.GetProperty("defaultMediaSourceId").GetString());
+            var ms = root.GetProperty("mediaSources")[0];
+            Assert.True(ms.GetProperty("isLocalFile").GetBoolean());
+            Assert.Equal("English AAC", ms.GetProperty("audioStreams")[0].GetProperty("displayTitle").GetString());
+            Assert.True(ms.GetProperty("subtitleStreams")[0].GetProperty("canBurnIn").GetBoolean());
+            Assert.Equal(60, root.GetProperty("limits").GetProperty("maxMp4DurationSeconds").GetInt32());
+        }
+
+        var status = new ClipStatusResponse
+        {
+            ClipId = Guid.NewGuid(),
+            Status = ClipJobStatus.Completed,
+            Stage = "Ready",
+            Progress = 100,
+            Format = "mp4",
+            DownloadFileName = "Example_00-00-10.mp4",
+            FileSizeBytes = 123456
+        };
+
+        using (var doc = JsonDocument.Parse(JsonSerializer.Serialize(status, jellyfinJsonOptions)))
+        {
+            var root = doc.RootElement;
+            Assert.Equal(status.ClipId, root.GetProperty("clipId").GetGuid());
+            Assert.Equal("Completed", root.GetProperty("status").GetString());
+            Assert.Equal("Ready", root.GetProperty("stage").GetString());
+            Assert.Equal(100, root.GetProperty("progress").GetInt32());
+            Assert.Equal("Example_00-00-10.mp4", root.GetProperty("downloadFileName").GetString());
+            Assert.Equal(123456, root.GetProperty("fileSizeBytes").GetInt64());
+        }
+
+        var reqJson = $$"""
+        {
+            "itemId": "{{itemId}}",
+            "mediaSourceId": "ms-1",
+            "startSeconds": 10.5,
+            "endSeconds": 25.0,
+            "format": "mp4",
+            "quality": 720,
+            "audioStreamIndex": 1,
+            "subtitleStreamIndex": 2,
+            "cropBlackBars": true
+        }
+        """;
+
+        var deserialized = JsonSerializer.Deserialize<CreateClipRequest>(reqJson, jellyfinJsonOptions);
+        Assert.NotNull(deserialized);
+        Assert.Equal(itemId, deserialized!.ItemId);
+        Assert.Equal("ms-1", deserialized.MediaSourceId);
+        Assert.Equal(10.5, deserialized.StartSeconds);
+        Assert.Equal(25.0, deserialized.EndSeconds);
+        Assert.Equal("mp4", deserialized.Format);
+        Assert.Equal(720, deserialized.Quality);
+        Assert.Equal(1, deserialized.AudioStreamIndex);
+        Assert.Equal(2, deserialized.SubtitleStreamIndex);
+        Assert.True(deserialized.CropBlackBars);
     }
 
     private ClipStore CreateStore()
