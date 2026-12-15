@@ -368,6 +368,19 @@ public class ClipSecurityAndControllerTests : IDisposable
         Assert.NotNull(cssResult);
         Assert.Equal("text/css; charset=utf-8", cssResult!.ContentType);
         cssResult.FileStream.Dispose();
+
+        // Verify both GET and HEAD are supported on static asset endpoints
+        var getScriptMethod = typeof(ClipperController).GetMethod(nameof(ClipperController.GetScript))!;
+        Assert.NotNull(getScriptMethod.GetCustomAttribute<HttpGetAttribute>());
+        var scriptHead = getScriptMethod.GetCustomAttribute<HttpHeadAttribute>();
+        Assert.NotNull(scriptHead);
+        Assert.Equal("assets/clipper.js", scriptHead!.Template);
+
+        var getStylesMethod = typeof(ClipperController).GetMethod(nameof(ClipperController.GetStyles))!;
+        Assert.NotNull(getStylesMethod.GetCustomAttribute<HttpGetAttribute>());
+        var stylesHead = getStylesMethod.GetCustomAttribute<HttpHeadAttribute>();
+        Assert.NotNull(stylesHead);
+        Assert.Equal("assets/clipper.css", stylesHead!.Template);
     }
 
     private ClipStore CreateStore()

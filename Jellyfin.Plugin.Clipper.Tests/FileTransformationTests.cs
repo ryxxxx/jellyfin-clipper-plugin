@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Jellyfin.Plugin.Clipper.Services;
 using MediaBrowser.Controller.Configuration;
 using Microsoft.AspNetCore.Http;
@@ -90,14 +91,69 @@ public class FileTransformationTests
         Assert.Contains("/Clipper/assets/clipper.js?v=", FileTransformationCallback.TransformIndexHtml("{\"contents\":\"<html><body>JsonStr</body></html>\"}"));
     }
 
+    [Theory]
+    [InlineData("index.html", true)]
+    [InlineData("web/index.html", true)]
+    [InlineData("/web/index.html", true)]
+    [InlineData("/jellyfin/web/index.html", true)]
+    [InlineData(@"C:\Jellyfin\web\index.html", true)]
+    [InlineData("playback-video-index-html.abc123.chunk.js", false)]
+    [InlineData("web/playback-video-index-html.abb07b3cc445e060d9d2.chunk.js", false)]
+    [InlineData("user-plugin-index-html.abc123.chunk.js", false)]
+    [InlineData("web/user-plugin-index-html.abc123.chunk.js", false)]
+    [InlineData("otherindex.html", false)]
+    [InlineData("index.html.map", false)]
+    [InlineData("index.html.gz", false)]
+    public void IndexHtmlFileNamePattern_MatchesOnlyExactIndexHtmlFiles(string candidatePath, bool shouldMatch)
+    {
+        var matched = Regex.IsMatch(candidatePath, FileTransformationRegistrationService.IndexHtmlFileNamePattern);
+        Assert.Equal(shouldMatch, matched);
+    }
+
+    [Fact]
+    public void InjectScriptTag_InjectsBeforeCaseInsensitiveBodyClose()
+    {
+        const string html = "<!DOCTYPE html><HTML><BODY><div id=\"app\"></div></BODY></HTML>";
+
+        var transformed = FileTransformationCallback.InjectScriptTag(html, string.Empty, "1.0.3.0");
+
+        Assert.Contains("/Clipper/assets/clipper.js?v=1.0.3.0", transformed);
+        Assert.True(
+            transformed.IndexOf("clipper.js", StringComparison.Ordinal) <
+            transformed.IndexOf("</BODY>", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("(self.webpackChunk=self.webpackChunk||[]).push([[21777],{1:()=>{return '</div> '}}]);")]
+    [InlineData("<!DOCTYPE html><html><head><title>Partial</title></head>")]
+    [InlineData("console.log('hello world');")]
+    public void InjectScriptTag_AndTransformIndexHtml_LeaveNonHtmlOrMissingBodyPayloadsUntouched(string payload)
+    {
+        FileTransformationCallback.SetBaseUrlPrefix(string.Empty);
+
+        var injected = FileTransformationCallback.InjectScriptTag(payload, string.Empty, "1.0.3.0");
+        Assert.Equal(payload, injected);
+
+        var foreign = new ForeignPatchRequestPayload { Contents = payload };
+        var transformed = FileTransformationCallback.TransformIndexHtml(foreign);
+        Assert.Equal(payload, transformed);
+        Assert.Equal(payload, foreign.Contents);
+    }
+
     [Fact]
     public void BuildPayloadArgument_HandlesJsonObjectStringAndCaseInsensitiveDto()
     {
-        var json = JsonSerializer.Serialize(new { id = FileTransformationRegistrationService.TransformationId, fileNamePattern = "index\\.html$" });
+        var json = JsonSerializer.Serialize(new
+        {
+            id = FileTransformationRegistrationService.TransformationId,
+            fileNamePattern = FileTransformationRegistrationService.IndexHtmlFileNamePattern
+        });
 
         var asJsonObject = FileTransformationRegistrationService.BuildPayloadArgument(typeof(JsonObject), json);
         Assert.IsType<JsonObject>(asJsonObject);
-        Assert.Equal("index\\.html$", ((JsonObject)asJsonObject!)["fileNamePattern"]?.GetValue<string>());
+        Assert.Equal(
+            FileTransformationRegistrationService.IndexHtmlFileNamePattern,
+            ((JsonObject)asJsonObject!)["fileNamePattern"]?.GetValue<string>());
 
         var asString = FileTransformationRegistrationService.BuildPayloadArgument(typeof(string), json);
         Assert.Equal(json, asString);
@@ -159,8 +215,14 @@ public class FileTransformationTests
         Assert.Equal(original, html);
     }
 
-    [Fact]
-    public async Task FallbackMiddleware_BypassesVideoHlsAndApiRequestsCompletely()
+    [Theory]
+    [InlineData("/Videos/1234/hls1/main/0.mp4")]
+    [InlineData("/web/playback-video-index-html.abc123.chunk.js")]
+    [InlineData("/web/user-plugin-index-html.abc123.chunk.js")]
+    [InlineData("/web")]
+    [InlineData("/web/")]
+    [InlineData("/web/otherindex.html")]
+    public async Task FallbackMiddleware_BypassesNonIndexHtmlRequestsCompletely(string requestPath)
     {
         Stream? seenBodyDuringNext = null;
         var middleware = new ClipperIndexHtmlMiddleware(
@@ -175,7 +237,7 @@ public class FileTransformationTests
 
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
-        context.Request.Path = "/Videos/1234/hls1/main/0.mp4";
+        context.Request.Path = requestPath;
         var originalBody = new MemoryStream();
         context.Response.Body = originalBody;
 
@@ -183,5 +245,36 @@ public class FileTransformationTests
 
         // Must pass original stream straight through without any MemoryStream buffering.
         Assert.Same(originalBody, seenBodyDuringNext);
+    }
+
+    [Theory]
+    [InlineData("application/javascript; charset=utf-8", "<html><body></body></html>")]
+    [InlineData("application/javascript; /* text/html */", "<html><body></body></html>")]
+    [InlineData("text/plain", "<html><body></body></html>")]
+    [InlineData("text/html; charset=utf-8", "(self.webpackChunk=[]).push([['</div>']]);")]
+    [InlineData("text/html", "<html><head></head>")]
+    public async Task FallbackMiddleware_LeavesNonHtmlContentTypeOrMissingBodyUntouched(string contentType, string body)
+    {
+        var middleware = new ClipperIndexHtmlMiddleware(
+            async ctx =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status200OK;
+                ctx.Response.ContentType = contentType;
+                await ctx.Response.WriteAsync(body);
+            },
+            Mock.Of<IServerConfigurationManager>(),
+            NullLogger<ClipperIndexHtmlMiddleware>.Instance);
+
+        var context = new DefaultHttpContext();
+        context.Request.Method = HttpMethods.Get;
+        context.Request.Path = "/web/index.html";
+        var responseStream = new MemoryStream();
+        context.Response.Body = responseStream;
+
+        await middleware.InvokeAsync(context);
+
+        responseStream.Position = 0;
+        var output = await new StreamReader(responseStream, Encoding.UTF8).ReadToEndAsync();
+        Assert.Equal(body, output);
     }
 }

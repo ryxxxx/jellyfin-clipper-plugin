@@ -100,7 +100,9 @@ public class ClipFfmpegCommandBuilderTests
         Assert.True(assPos > scalePos);
         Assert.True(audioPos > assPos);
 
-        // Verify MP4 encoder settings
+        // Verify MP4 encoder settings & bounded thread usage
+        Assert.Contains("-threads", args);
+        Assert.Contains("-filter_complex_threads", args);
         Assert.Contains("libx264", args);
         Assert.Contains("veryfast", args);
         Assert.Contains("21", args);
@@ -306,10 +308,22 @@ public class ClipFfmpegCommandBuilderTests
     }
 
     [Fact]
-    public void EscapeFilterFilePath_EscapesBackslashesAndSingleQuotes()
+    public void EscapeFilterFilePath_EscapesBackslashesColonsQuotesBracketsCommasAndSemicolons()
     {
-        var escaped = ClipFfmpegCommandBuilder.EscapeFilterFilePath(@"C:\Jellyfin\O'Brien\clip_sub.ass");
-        Assert.Equal("C:/Jellyfin/O'\\''Brien/clip_sub.ass", escaped);
+        var escaped = ClipFfmpegCommandBuilder.EscapeFilterFilePath(@"C:\Jellyfin\O'Brien\[1080p]\a,b;c\clip_sub.ass");
+        Assert.Equal(@"C\:/Jellyfin/O'\\\''Brien/\[1080p\]/a\,b\;c/clip_sub.ass", escaped);
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 1)]
+    [InlineData(4, 2)]
+    [InlineData(6, 3)]
+    [InlineData(8, 4)]
+    [InlineData(16, 4)]
+    public void SelectFfmpegThreadCount_BoundsThreadsToAvoidStarvingJellyfinStreams(int cpus, int expectedThreads)
+    {
+        Assert.Equal(expectedThreads, ClipFfmpegCommandBuilder.SelectFfmpegThreadCount(cpus));
     }
 
     private static int IndexOf(IReadOnlyList<string> items, string value)

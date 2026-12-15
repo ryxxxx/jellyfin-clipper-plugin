@@ -70,8 +70,7 @@ public sealed class ClipperIndexHtmlMiddleware
             buffer.Position = 0;
 
             var isHtml = context.Response.StatusCode == StatusCodes.Status200OK
-                && context.Response.ContentType is not null
-                && context.Response.ContentType.Contains("text/html", StringComparison.OrdinalIgnoreCase)
+                && IsHtmlContentType(context.Response.ContentType)
                 && !context.Response.Headers.ContainsKey("Content-Encoding");
 
             if (!isHtml || buffer.Length == 0 || buffer.Length > 2 * 1024 * 1024)
@@ -102,6 +101,15 @@ public sealed class ClipperIndexHtmlMiddleware
                 baseUrlPrefix,
                 FileTransformationCallback.AssetVersion);
 
+            if (string.Equals(injected, html, StringComparison.Ordinal))
+            {
+                // No </body> tag found or nothing changed — pass through untouched.
+                buffer.Position = 0;
+                context.Response.Body = originalBody;
+                await buffer.CopyToAsync(originalBody, context.RequestAborted).ConfigureAwait(false);
+                return;
+            }
+
             var outBytes = Encoding.UTF8.GetBytes(injected);
 
             context.Response.Body = originalBody;
@@ -131,9 +139,24 @@ public sealed class ClipperIndexHtmlMiddleware
             return false;
         }
 
-        return value.EndsWith("/index.html", StringComparison.OrdinalIgnoreCase)
-            || value.Equals("/web", StringComparison.OrdinalIgnoreCase)
-            || value.EndsWith("/web/", StringComparison.OrdinalIgnoreCase);
+        return value.EndsWith("/index.html", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool IsHtmlContentType(string? contentType)
+    {
+        if (string.IsNullOrWhiteSpace(contentType))
+        {
+            return false;
+        }
+
+        var span = contentType.AsSpan().TrimStart();
+        if (!span.StartsWith("text/html", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return span.Length == "text/html".Length
+            || span["text/html".Length] is ';' or ' ' or '\t';
     }
 
     private string ReadBaseUrlPrefix()

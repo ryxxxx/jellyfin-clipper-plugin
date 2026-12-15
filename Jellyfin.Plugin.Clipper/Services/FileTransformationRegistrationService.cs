@@ -75,6 +75,11 @@ public class FileTransformationCallback
         }
 
         var transformed = InjectScriptTag(html, _baseUrlPrefix, AssetVersion);
+        if (string.Equals(transformed, html, StringComparison.Ordinal))
+        {
+            return html;
+        }
+
         TryWriteBackContents(payload, transformed);
 
         if (Interlocked.Exchange(ref _loggedFirstTransform, 1) == 0)
@@ -284,13 +289,8 @@ public class FileTransformationCallback
             return html.Insert(bodyCloseIndex, $"    {scriptTag}\n");
         }
 
-        var headCloseIndex = html.LastIndexOf("</head>", StringComparison.OrdinalIgnoreCase);
-        if (headCloseIndex >= 0)
-        {
-            return html.Insert(headCloseIndex, $"    {scriptTag}\n");
-        }
-
-        return html + "\n" + scriptTag;
+        // Never append a script tag if </body> is missing (protects non-HTML / JS chunk payloads).
+        return html;
     }
 
     private static string ResolveAssetVersion()
@@ -308,6 +308,8 @@ public class FileTransformationCallback
 public sealed class FileTransformationRegistrationService : IHostedService
 {
     public static readonly Guid TransformationId = Guid.Parse("c4e1b892-3f71-4a0d-8e56-9a2d1f4b8c30");
+
+    public const string IndexHtmlFileNamePattern = @"(^|[/\\])index\.html$";
 
     private const string FileTransformationInterfaceName = "Jellyfin.Plugin.FileTransformation.PluginInterface";
 
@@ -441,7 +443,7 @@ public sealed class FileTransformationRegistrationService : IHostedService
             var payloadJson = JsonSerializer.Serialize(new
             {
                 id = TransformationId,
-                fileNamePattern = "index.html",
+                fileNamePattern = IndexHtmlFileNamePattern,
                 callbackAssembly = typeof(FileTransformationCallback).Assembly.FullName,
                 callbackClass = typeof(FileTransformationCallback).FullName,
                 callbackMethod = nameof(FileTransformationCallback.TransformIndexHtml)
